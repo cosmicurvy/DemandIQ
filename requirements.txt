@@ -13,3 +13,4 @@ streamlit
 plotly
 statsmodels
 pytest
+ruff

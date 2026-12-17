@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -95,12 +96,12 @@ def add_sales_lag_and_rolling_features(df):
     for window in [7, 14, 28]:
         df[f"sales_roll_mean_{window}"] = (
             df.groupby(group_cols, observed=True)["sales_lag_16"]
-            .transform(lambda s: s.rolling(window, min_periods=1).mean())
+            .transform(lambda s, w=window: s.rolling(w, min_periods=1).mean())
             .astype("float32")
         )
         df[f"sales_roll_std_{window}"] = (
             df.groupby(group_cols, observed=True)["sales_lag_16"]
-            .transform(lambda s: s.rolling(window, min_periods=1).std())
+            .transform(lambda s, w=window: s.rolling(w, min_periods=1).std())
             .fillna(0)
             .astype("float32")
         )

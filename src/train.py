@@ -8,7 +8,7 @@ import mlflow
 import numpy as np
 import pandas as pd
 
-from evaluate import time_based_split, evaluate_predictions
+from evaluate import evaluate_predictions, time_based_split
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s | %(levelname)s | %(message)s")

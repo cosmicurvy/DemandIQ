@@ -135,23 +135,6 @@ if page == "Executive Overview":
               delta=f"{class_a_stockout} in Class A", delta_color="inverse")
     c5.metric("Total Units to Order", f"{total_order_qty:,.0f}")
 
-    # rmsle, wape, p90_cov = compute_overall_metrics(preds_df)
-    # total_forecast = plan_df["total_forecast_15d"].sum()
-    # stockout_count = int((plan_df["stock_status"] == "STOCKOUT_RISK").sum())
-    # class_a_stockout = int(
-    #     ((plan_df["abc_class"] == "A") & (plan_df["stock_status"] == "STOCKOUT_RISK")).sum()
-    # )
-    # total_order_qty = int(plan_df["recommended_order_qty"].sum())
-
-    # # Top KPI row
-    # c1, c2, c3, c4, c5 = st.columns(5)
-    # c1.metric("15-Day Forecasted Demand", f"{total_forecast:,.0f} units")
-    # c2.metric("Validation RMSLE", f"{rmsle:.4f}", help="Lower is better (Beat 0.5522 baseline)")
-    # c3.metric("Validation WAPE", f"{wape:.2f}%", help="Weighted Absolute Percentage Error")
-    # c4.metric("Stockout Risk Items", f"{stockout_count:,}",
-    #           delta=f"{class_a_stockout} in Class A", delta_color="inverse")
-    # c5.metric("Total Units to Order", f"{total_order_qty:,.0f}")
-
     st.divider()
 
     # Charts Row: ABC-XYZ Heatmap + Stock Status Donut
@@ -173,10 +156,10 @@ if page == "Executive Overview":
             matrix,
             text_auto=True,
             color_continuous_scale="Blues",
-            labels=dict(x="Demand Stability (XYZ)", y="Sales Volume (ABC)", color="Pairs"),
+            labels={"x": "Demand Stability (XYZ)", "y": "Sales Volume (ABC)", "color": "Pairs"},
             aspect="auto",
         )
-        fig_heat.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10))
+        fig_heat.update_layout(height=360, margin={"l": 10, "r": 10, "t": 20, "b": 10})
         st.plotly_chart(fig_heat, use_container_width=True)
 
     with col_right:
@@ -192,7 +175,7 @@ if page == "Executive Overview":
             color_discrete_map=STATUS_COLORS,
         )
         fig_pie.update_traces(textposition="inside", textinfo="percent+label")
-        fig_pie.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10), showlegend=False)
+        fig_pie.update_layout(height=360, margin={"l": 10, "r": 10, "t": 20, "b": 10}, showlegend=False)
         st.plotly_chart(fig_pie, use_container_width=True)
 
     # Top 10 Stores by Recommended Order Quantity
@@ -223,7 +206,7 @@ if page == "Executive Overview":
         },
         text_auto=".2s",
     )
-    fig_stores.update_layout(height=360, margin=dict(l=10, r=10, t=20, b=10))
+    fig_stores.update_layout(height=360, margin={"l": 10, "r": 10, "t": 20, "b": 10})
     st.plotly_chart(fig_stores, use_container_width=True)
 
     st.divider()
@@ -268,7 +251,7 @@ if page == "Executive Overview":
             top_imp = importance_df.head(10).sort_values("importance_gain", ascending=True)
             fig_imp = px.bar(top_imp, x="importance_gain", y="feature", orientation="h",
                              labels={"importance_gain": "Gain Importance", "feature": "Feature"})
-            fig_imp.update_layout(height=340, margin=dict(l=10, r=10, t=10, b=10))
+            fig_imp.update_layout(height=340, margin={"l": 10, "r": 10, "t": 10, "b": 10})
             st.plotly_chart(fig_imp, use_container_width=True)
 
 # PAGE 2: DEMAND FORECAST EXPLORER
@@ -333,20 +316,6 @@ elif page == "Demand Forecast Explorer":
 
     k4.metric("ABC-XYZ Class", str(item_plan["abc_xyz"]))
 
-    # actual_sum = float(item_preds["sales"].sum())
-    # forecast_sum = float(item_preds["pred_sales"].sum())
-    # item_wape = (
-    #     f"{(np.sum(np.abs(item_preds['sales'] - item_preds['pred_sales'])) / actual_sum * 100):.2f}%"
-    #     if actual_sum > 0
-    #     else "N/A"
-    # )
-
-    # k1, k2, k3, k4 = st.columns(4)
-    # k1.metric("15-Day Forecast Total", f"{forecast_sum:,.1f} units")
-    # k2.metric("15-Day Actual Total", f"{actual_sum:,.1f} units")
-    # k3.metric("Item WAPE", item_wape)
-    # k4.metric("ABC-XYZ Class", str(item_plan["abc_xyz"]))
-
     # Forecast Line Chart with P90 Shaded Upper Band
     fig = go.Figure()
 
@@ -357,7 +326,7 @@ elif page == "Demand Forecast Explorer":
             y=pd.concat([item_preds["pred_p90"], item_preds["pred_sales"][::-1]]),
             fill="toself",
             fillcolor="rgba(52, 152, 219, 0.18)",
-            line=dict(color="rgba(255,255,255,0)"),
+            line={"color": "rgba(255,255,255,0)"},
             hoverinfo="skip",
             name="P90 Safety Band",
         )
@@ -369,7 +338,7 @@ elif page == "Demand Forecast Explorer":
             x=item_preds["date"],
             y=item_preds["pred_p90"],
             mode="lines",
-            line=dict(color="#3498DB", width=1.5, dash="dot"),
+            line={"color": "#3498DB", "width": 1.5, "dash": "dot"},
             name="P90 Forecast (Upper Bound)",
         )
     )
@@ -380,7 +349,7 @@ elif page == "Demand Forecast Explorer":
             x=item_preds["date"],
             y=item_preds["pred_sales"],
             mode="lines+markers",
-            line=dict(color="#1F77B4", width=3),
+            line={"color": "#1F77B4", "width": 3},
             name="Predicted Sales (Point)",
         )
     )
@@ -389,7 +358,7 @@ elif page == "Demand Forecast Explorer":
     if has_actuals:
         fig.add_trace(
             go.Scatter(x=item_preds["date"],y=item_preds["sales"],mode="lines+markers",
-                       line=dict(color="#2ECC71", width=2.5, dash="dash"),
+                       line={"color": "#2ECC71", "width": 2.5, "dash": "dash"},
                        name="Actual Sales"))
 
     fig.update_layout(
@@ -398,7 +367,7 @@ elif page == "Demand Forecast Explorer":
         yaxis_title="Daily Sales (Units)",
         hovermode="x unified",
         height=440,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "right", "x": 1},
     )
     st.plotly_chart(fig, use_container_width=True)
 
@@ -411,7 +380,7 @@ elif page == "Demand Forecast Explorer":
         labels={"date": "Date", "onpromotion": "Items on Promotion"},
         color_discrete_sequence=["#9B59B6"],
     )
-    fig_promo.update_layout(height=240, margin=dict(l=10, r=10, t=40, b=10))
+    fig_promo.update_layout(height=240, margin={"l":10, "r":10, "t":40, "b":10})
     st.plotly_chart(fig_promo, use_container_width=True)
 
     with st.expander("View Daily Forecast Data Table"):
@@ -582,6 +551,6 @@ elif page == "Inventory What-If Simulator":
             xaxis_title="Units",
             yaxis_title="",
             height=340,
-            margin=dict(l=10, r=40, t=40, b=10),
+            margin={"l": 10, "r": 40, "t": 40, "b": 10},
         )
         st.plotly_chart(fig_sim, use_container_width=True)

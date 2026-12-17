@@ -1,6 +1,5 @@
 import sys
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import pandas as pd
@@ -40,8 +39,8 @@ def health_check():
     """Verify API status and loaded data row counts."""
     return {
         "status": "healthy",
-        "forecast_rows": int(len(preds_df)),
-        "inventory_pairs": int(len(plan_df)),
+        "forecast_rows": len(preds_df),
+        "inventory_pairs": len(plan_df),
     }
 
 
@@ -93,9 +92,9 @@ def get_forecast(store_nbr: int = Query(..., ge=1, le=54),
     }
 
 @app.get("/inventory-plan")
-def get_inventory_plan(store_nbr: Optional[int] = Query(None, ge=1, le=54),
-                       abc_class: Optional[str] = Query(None, description="A, B, or C"),
-                       stock_status: Optional[str] = Query(None, description="STOCKOUT_RISK, REORDER_SOON, HEALTHY, OVERSTOCK"),
+def get_inventory_plan(store_nbr: int | None = Query(None, ge=1, le=54),
+                       abc_class: str | None = Query(None, description="A, B, or C"),
+                       stock_status: str | None = Query(None, description="STOCKOUT_RISK, REORDER_SOON, HEALTHY, OVERSTOCK"),
                        limit: int = Query(50, ge=1, le=500)):
     """Return filtered store-family inventory recommendations."""
     df = plan_df.copy()
@@ -112,7 +111,7 @@ def get_inventory_plan(store_nbr: Optional[int] = Query(None, ge=1, le=54),
     cols = ["store_nbr", "family", "city", "abc_xyz", "avg_daily_demand", "safety_stock", "reorder_point",
             "target_stock_level", "current_stock","recommended_order_qty", "days_of_supply", "stock_status"]
     return {
-        "count": int(len(df)),
+        "count": len(df),
         "items": df[cols].to_dict(orient="records"),
     }
 
