@@ -1,0 +1,22 @@
+# Virtual environments
+demand/
+.venv/
+venv/
+
+# Large raw and intermediate data files
+data/raw/
+data/processed/sales.parquet
+data/processed/features.parquet
+
+# MLflow logs, notebooks, and cache
+mlruns/
+mlflow.db
+mlartifacts/
+notebooks/
+tests/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.gitignore
+.DS_Store
