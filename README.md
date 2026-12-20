@@ -34,7 +34,7 @@ flowchart TD
     end
 
     subgraph S2["2. Forecasting & Tracking"]
-        VAL["src/validation.py<br/>Chronological Split & Baselines"]:::ml
+        VAL["src/evaluate.py<br/>Chronological Split & Baselines"]:::ml
         TRAIN["src/train.py<br/>Global LightGBM: Point + P90 Quantile"]:::ml
         MLF["MLflow Tracking<br/>Metrics, Params & Feature Importance"]:::ops
         MOD["Saved Models<br/>lgbm_point.joblib & lgbm_p90.joblib"]:::ml
@@ -70,7 +70,7 @@ flowchart TD
 
 This project uses the **Store Sales – Time Series Forecasting** dataset from **Corporación Favorita**, a large Ecuadorian grocery retailer (publicly available on Kaggle).
 
-Dataset Link: [(https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data)]
+Dataset Link: https://www.kaggle.com/competitions/store-sales-time-series-forecasting/data
 
 ### Scale & Coverage
 * **Granularity:** Daily unit sales across **54 stores × 33 product families = 1,782 time series**.
@@ -142,7 +142,7 @@ All models were evaluated on the same chronological 15-day validation window.
   $$ROP = (\hat{d} \times L) + SS$$
 * **Target Stock Level ($S$) & Recommended Order Quantity ($Q$):**
   $$S = \hat{d} \times (L + R) + SS, \quad Q = \max(0, \; \lceil S - \text{Current Stock} \rceil)$$
-  *(where $L$ = supplier lead time in days, $R$ = review period in days, and $Z$ = service-level Z-score)*
+  *(where L = supplier lead time in days, R = review period in days, and Z = service-level Z-score)*
 
 ---
 
