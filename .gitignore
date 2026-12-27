@@ -6,3 +6,4 @@ mlruns/
 mlflow.db
 .DS_Store
 data/raw/
+rough.ipynb

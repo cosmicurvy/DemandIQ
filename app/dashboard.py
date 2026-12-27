@@ -104,28 +104,31 @@ st.sidebar.markdown(
     **Coverage**
     • {plan_df['store_nbr'].nunique()} Stores
     • {plan_df['family'].nunique()} Product Families
-    • {len(plan_df):,} Store-SKU Pairs
+    • {len(plan_df):,} Store-Family Pairs
     """
 )
 
+horizon_days = preds_df["date"].nunique()
 # EXECUTIVE OVERVIEW
+st.warning("Demo: current stock is simulated, so stock alerts and order quantities are illustrative.")
 if page == "Executive Overview":
     st.title("Executive Overview")
-    st.caption("15-day global LightGBM demand forecast and store-level inventory health.")
+    st.caption(f"{horizon_days}-day global LightGBM demand forecast and store-level inventory health.")
 
     total_forecast = plan_df["total_forecast_15d"].sum()
     stockout_count = int((plan_df["stock_status"] == "STOCKOUT_RISK").sum())
     class_a_stockout = int(((plan_df["abc_class"] == "A") & (plan_df["stock_status"] == "STOCKOUT_RISK")).sum())
     total_order_qty = int(plan_df["recommended_order_qty"].sum())
-    horizon_days = preds_df["date"].nunique()
 
-    c1, c2, c3, c4, c5 = st.columns(5)
+
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
     c1.metric(f"{horizon_days}-Day Forecast Demand", f"{total_forecast:,.0f} units")
 
     if has_actuals:
-        rmsle, wape, _ = compute_overall_metrics(preds_df)
-        c2.metric("Validation RMSLE", f"{rmsle:.4f}", help="Lower is better (Beat 0.5522 baseline)")
-        c3.metric("Validation WAPE", f"{wape:.2f}%", help="Weighted Absolute Percentage Error")
+        rmsle, wape, coverage = compute_overall_metrics(preds_df)
+        c2.metric("Validation RMSLE", f"{rmsle:.4f}", help="Lower is better (baseline: 0.563)")
+        c3.metric("Validation WAPE", f"{wape:.2f}%", help="Lower is better (baseline: 18.68%)")
+        c6.metric("P90 Coverage", f"{coverage:.2f}%", help="Target: 90%")
     else:
         avg_p90_buffer = float(np.mean(np.maximum(0.0, preds_df["pred_p90"] - preds_df["pred_sales"])))
         c2.metric("Forecast Mode", "Unseen Future", help="Generated from test.csv")
@@ -141,7 +144,7 @@ if page == "Executive Overview":
     col_left, col_right = st.columns(2)
 
     with col_left:
-        st.subheader("ABC-XYZ Portfolio Matrix")
+        st.subheader("ABC-XYZ Matrix")
         matrix = (
             plan_df.pivot_table(
                 index="abc_class",
@@ -179,7 +182,7 @@ if page == "Executive Overview":
         st.plotly_chart(fig_pie, use_container_width=True)
 
     # Top 10 Stores by Recommended Order Quantity
-    st.subheader("Top 10 Stores Requiring Immediate Replenishment")
+    st.subheader("Top Stores by Recommended Order Quantity")
     store_orders = (
         plan_df.groupby(["store_nbr", "city", "type"], observed=True)
         .agg(
@@ -311,7 +314,7 @@ elif page == "Demand Forecast Explorer":
         k2.metric(f"{horizon_days}-Day Actual Total", f"{actual_sum:,.1f} units")
         k3.metric("Item WAPE", item_wape)
     else:
-        k2.metric(f"{horizon_days}-Day P90 Ceiling", f"{p90_sum:,.1f} units")
+        k2.metric(f"{horizon_days}-day Sum of Daily P90s", f"{p90_sum:,.1f} units")
         k3.metric("Status", str(item_plan["stock_status"]))
 
     k4.metric("ABC-XYZ Class", str(item_plan["abc_xyz"]))
@@ -391,8 +394,8 @@ elif page == "Demand Forecast Explorer":
             table_df = item_preds[["date", "pred_sales", "pred_p90", "onpromotion"]].copy()
             table_df.columns = ["Date", "Point Forecast", "P90 Forecast", "Items on Promo"]
 
-    table_df["date" if "date" in table_df.columns else "Date"] = item_preds["date"].dt.strftime("%Y-%m-%d").values
-    st.dataframe(table_df.round(2), use_container_width=True, hide_index=True)
+        table_df["date" if "date" in table_df.columns else "Date"] = item_preds["date"].dt.strftime("%Y-%m-%d").values
+        st.dataframe(table_df.round(2), use_container_width=True, hide_index=True)
 
 
 # PAGE 3: INVENTORY WHAT-IF SIMULATOR

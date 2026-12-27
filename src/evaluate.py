@@ -1,13 +1,8 @@
-import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-logging.basicConfig(level=logging.INFO,
-                    format="%(asctime)s | %(levelname)s | %(message)s")
-
-logger = logging.getLogger(__name__)
 
 def time_based_split(df: pd.DataFrame, val_days: int = 15) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Split labeled feature data chronologically into train and validation sets."""
@@ -16,12 +11,6 @@ def time_based_split(df: pd.DataFrame, val_days: int = 15) -> tuple[pd.DataFrame
 
     train_df = df[df["date"] < val_start].copy()
     val_df = df[df["date"] >= val_start].copy()
-
-    logger.info(f"Train: {train_df['date'].min().date()} to {train_df['date'].max().date()} "
-                f"({len(train_df):,} rows)")
-    
-    logger.info(f"Val: {val_df['date'].min().date()} to {val_df['date'].max().date()} "
-                f"({len(val_df):,} rows)")
     
     return train_df, val_df
 
@@ -64,7 +53,6 @@ def evaluate_predictions(y_true: np.ndarray, y_pred: np.ndarray, model_name: str
 
 def run_baselines(features_path: Path, val_days: int = 15) -> pd.DataFrame:
     """Run Seasonal Naive and 28-Day Rolling Mean baselines on the validation set."""
-    logger.info(f"Loading feature dataset from {features_path}...")
     df = pd.read_parquet(features_path)
     _, val_df = time_based_split(df, val_days=val_days)
 
@@ -78,6 +66,9 @@ def run_baselines(features_path: Path, val_days: int = 15) -> pd.DataFrame:
     # Baseline 2: 28-Day Rolling Mean
     pred_roll = val_df["sales_roll_mean_28"].fillna(0).values
     results.append(evaluate_predictions(y_true, pred_roll, "Rolling Mean (28-Day)"))
+
+    pred_3wk = val_df[["sales_lag_21", "sales_lag_28", "sales_lag_35"]].mean(axis=1).fillna(0).values
+    results.append(evaluate_predictions(y_true, pred_3wk, "Same weekday, 3-week average"))
 
     summary_df = pd.DataFrame(results)
     print("\n--- Validation Baseline Summary ---")

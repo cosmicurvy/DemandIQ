@@ -1,13 +1,7 @@
-import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-logging.basicConfig(level=logging.INFO,
-                    format="%(asctime)s | %(levelname)s | %(message)s")
-
-logger = logging.getLogger(__name__)
 
 # Standard normal Z-scores for common retail service levels
 Z_SCORES = {0.90: 1.2816,
@@ -25,25 +19,24 @@ ABC_SERVICE_LEVELS = {
 P90_Z = 1.2816  # Z-score corresponding to our LightGBM P90 quantile model
 
 def classify_abc_xyz(agg_df: pd.DataFrame) -> pd.DataFrame:
-    """Assign ABC (volume) and XYZ (demand stability) classes to each SKU-store."""
+    """Assign ABC (forecast volume) and XYZ (historical variability) classes per store-family."""
     df = agg_df.sort_values("total_forecast_15d", ascending=False).reset_index(drop=True)
 
-    # ABC classification by cumulative forecasted volume share
-    total_volume = df["total_forecast_15d"].sum()
-    if total_volume > 0:
-        df["cum_volume_pct"] = (df["total_forecast_15d"].cumsum() / total_volume) * 100.0
-    else:
-        df["cum_volume_pct"] = 100.0
+    # ABC: cumulative share of forecast units
+    total = df["total_forecast_15d"].sum()
+    df["cum_volume_pct"] = df["total_forecast_15d"].cumsum() / total * 100 if total > 0 else 100.0
+    df["abc_class"] = np.select(
+        [df["cum_volume_pct"] <= 80, df["cum_volume_pct"] <= 95], ["A", "B"], default="C"
+    )
 
-    df["abc_class"] = np.where(df["cum_volume_pct"] <= 80.0, "A", np.where(df["cum_volume_pct"] <= 95.0, "B", "C"))
+    # XYZ: how much actual daily sales varied (std / mean)
+    cv = df["hist_std"] / df["hist_mean"].where(df["hist_mean"] > 0)
+    df["demand_cv"] = cv.round(3).fillna(999.0)
+    df["xyz_class"] = np.select([cv <= 0.25, cv <= 0.50], ["X", "Y"], default="Z")
 
-    # XYZ classification by Coefficient of Variation (CV = std / mean)
-    cv = np.where(df["avg_daily_demand"] > 0, df["std_daily_demand"] / df["avg_daily_demand"], np.inf)
-
-    df["demand_cv"] = np.where(np.isfinite(cv), np.round(cv, 3), 999.0)
-    df["xyz_class"] = np.where(cv <= 0.25, "X", np.where(cv <= 0.50, "Y", "Z"))
     df["abc_xyz"] = df["abc_class"] + "-" + df["xyz_class"]
     return df
+
 
 def calculate_single_item_policy(avg_daily_demand: float, avg_daily_p90: float, current_stock: float,
                                  lead_time_days: int = 5, review_period_days: int = 7, service_level: float = 0.95) -> dict:
@@ -55,8 +48,11 @@ def calculate_single_item_policy(avg_daily_demand: float, avg_daily_p90: float, 
     implied_daily_std = daily_p90_buffer / P90_Z
 
     lead_time_demand = avg_daily_demand * lead_time_days
-    safety_stock = z_score * implied_daily_std * np.sqrt(lead_time_days)
-    reorder_point = lead_time_demand + safety_stock
+    reorder_point = lead_time_demand + z_score * implied_daily_std * np.sqrt(lead_time_days)
+    safety_stock = z_score * implied_daily_std * np.sqrt(lead_time_days + review_period_days)
+    
+    # safety_stock = z_score * implied_daily_std * np.sqrt(lead_time_days)
+    # reorder_point = lead_time_demand + safety_stock
     target_stock_level = avg_daily_demand * (lead_time_days + review_period_days) + safety_stock
     recommended_order_qty = float(np.ceil(max(0.0, target_stock_level - current_stock)))
 
@@ -91,9 +87,8 @@ def calculate_single_item_policy(avg_daily_demand: float, avg_daily_p90: float, 
 
 
 def build_inventory_plan(predictions_path: Path, output_path: Path, lead_time_days: int = 5, 
-                         review_period_days: int = 7, random_seed: int = 42) -> pd.DataFrame:
+                         review_period_days: int = 7, random_seed: int = 42, history_path: Path = Path("data/processed/sales.parquet")) -> pd.DataFrame:
     """Generate store-family inventory plan from 15-day demand forecasts."""
-    logger.info(f"Loading forecasts from {predictions_path}...")
     df = pd.read_parquet(predictions_path)
 
     # Aggregate 15-day daily forecasts per (store_nbr, family)
@@ -107,9 +102,13 @@ def build_inventory_plan(predictions_path: Path, output_path: Path, lead_time_da
                ).reset_index())
     
     agg["std_daily_demand"] = agg["std_daily_demand"].fillna(0.0)
-
+    hist = pd.read_parquet(history_path, columns=["date", "store_nbr", "family", "sales"])
+    start = df["date"].min()
+    hist = hist[(hist["date"] < start) & (hist["date"] >= start - pd.Timedelta(days=91))]
+    stats = (hist.groupby(["store_nbr", "family"], observed=True)["sales"]
+         .agg(hist_mean="mean", hist_std="std").reset_index())
+    agg = agg.merge(stats, on=["store_nbr", "family"], how="left")
     # Run ABC-XYZ classification
-    logger.info("Running ABC-XYZ classification...")
     plan = classify_abc_xyz(agg)
 
     # Assign service level by ABC class & compute Safety Stock / ROP / Target
@@ -120,10 +119,11 @@ def build_inventory_plan(predictions_path: Path, output_path: Path, lead_time_da
 
     daily_p90_buffer = np.maximum(0.0, plan["avg_daily_p90"] - plan["avg_daily_demand"])
     implied_daily_std = daily_p90_buffer / P90_Z
-
+    buffer = plan["z_score"] * implied_daily_std 
+    
     plan["lead_time_demand"] = np.round(plan["avg_daily_demand"] * lead_time_days, 1)
-    plan["safety_stock"] = np.round(plan["z_score"] * implied_daily_std * np.sqrt(lead_time_days), 1)
-    plan["reorder_point"] = np.round(plan["lead_time_demand"] + plan["safety_stock"], 1)
+    plan["reorder_point"] = np.round(plan["lead_time_demand"] + buffer * np.sqrt(lead_time_days), 1)
+    plan["safety_stock"] = np.round(buffer * np.sqrt(lead_time_days + review_period_days), 1)
     plan["target_stock_level"] = np.round(plan["avg_daily_demand"] * (lead_time_days + review_period_days)
                                           + plan["safety_stock"], 1)
 
@@ -166,7 +166,6 @@ def build_inventory_plan(predictions_path: Path, output_path: Path, lead_time_da
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     plan.to_parquet(output_path, index=False, engine="pyarrow")
-    logger.info(f"Saved inventory plan to {output_path} ({len(plan):,} store-family pairs).")
 
     # Print executive summary
     print("\n--- ABC-XYZ Class Breakdown ---")

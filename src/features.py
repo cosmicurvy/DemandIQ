@@ -1,35 +1,25 @@
-import logging
 from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
-logging.basicConfig(level=logging.INFO,
-                    format="%(asctime)s | %(levelname)s | %(message)s")
-
-logger = logging.getLogger(__name__)
-
-# Forecast horizon is 15 days -> safe minimum lag is 16 days
-FORECAST_HORIZON = 15
-MIN_LAG = FORECAST_HORIZON + 1
-
+FORECAST_HORIZON = 16
+MIN_LAG = FORECAST_HORIZON
+KEYS = ["store_nbr", "family"]
 
 def filter_late_openings(df):
     """Remove pre-opening zero-sales rows for stores that opened late."""
-    logger.info("Filtering pre-opening rows for late-opening stores...")
+
     first_sale_date = df.loc[df["sales"] > 0].groupby("store_nbr")["date"].min()
     store_open_dates = df["store_nbr"].map(first_sale_date)
 
-    before_rows = len(df)
     df = df[df["date"] >= store_open_dates].copy()
-    removed = before_rows - len(df)
-    logger.info(f"Removed {removed} pre-opening rows. Remaining: {len(df)}")
+
     return df
 
 
 def add_calendar_features(df):
     """Add day, month, weekend, and payday indicators."""
-    logger.info("Adding calendar and payday features...")
+
     df["day_of_week"] = df["date"].dt.day_of_week.astype("int8")
     df["day_of_month"] = df["date"].dt.day.astype("int8")
     df["month"] = df["date"].dt.month.astype("int8")
@@ -45,7 +35,6 @@ def add_calendar_features(df):
 
 def add_oil_features(df):
     """Add 7-day and 14-day rolling oil averages and 7-day price change."""
-    logger.info("Adding oil price trend features...")
 
     oil_daily = df[["date", "dcoilwtico"]].drop_duplicates("date").sort_values("date").copy()
 
@@ -60,86 +49,48 @@ def add_oil_features(df):
                     how="left"
                     )
 
+def to_wide(df, col):
+    """One row per calendar day, one column per store-family."""
+    return df.pivot(index="date", columns=KEYS, values=col).asfreq("D")
+
+def attach(df, wide, name):
+    long = wide.stack(KEYS, future_stack=True).rename(name).astype("float32").reset_index()
+    return df.merge(long, on=["date", *KEYS], how="left")
 
 def add_lagged_transaction_features(df):
-    """Add leakage-free store foot traffic features (shifted by MIN_LAG)."""
-    logger.info("Adding lagged store transaction features...")
-    trans_daily = (df[["date", "store_nbr", "transactions"]].drop_duplicates(["date", "store_nbr"])
-                   .sort_values(["store_nbr", "date"]).copy())
-
-    trans_daily["trans_lag_16"] = (trans_daily.groupby("store_nbr")["transactions"]
-                                   .shift(MIN_LAG).astype("float32"))
-    
-    trans_daily["trans_roll_mean_7"] = (trans_daily.groupby("store_nbr")["trans_lag_16"]
-                                        .transform(lambda s: s.rolling(7, min_periods=1).mean())
-                                        .astype("float32"))
-
-    df = df.merge(trans_daily[["date", "store_nbr", "trans_lag_16", "trans_roll_mean_7"]],
-                  on=["date", "store_nbr"],
-                  how="left")
-    
-    # Drop raw same-day transactions to guarantee zero data leakage
+    daily = (df.drop_duplicates(["date", "store_nbr"])
+             .pivot(index="date", columns="store_nbr", values="transactions").asfreq("D"))
+    lag = daily.shift(MIN_LAG)
+    features = {"trans_lag_16": lag, "trans_roll_mean_7": lag.rolling(7, min_periods=1).mean()}
+    for name, wide in features.items():
+        long = wide.stack(future_stack=True).rename(name).astype("float32").reset_index()
+        df = df.merge(long, on=["date", "store_nbr"], how="left")
     return df.drop(columns=["transactions"])
 
 
 def add_sales_lag_and_rolling_features(df):
-    """Add safe past sales lags and rolling mean/std per (store_nbr, family)."""
-    logger.info("Adding sales lag and rolling window features...")
-    group_cols = ["store_nbr", "family"]
-
-    lags = [16, 21, 28, 35, 364]
-    for lag in lags:
-        df[f"sales_lag_{lag}"] = (df.groupby(group_cols, observed=True)["sales"]
-                                  .shift(lag).astype("float32"))
-
-    # Rolling windows computed on sales_lag_16 so no future days leak in
-    for window in [7, 14, 28]:
-        df[f"sales_roll_mean_{window}"] = (
-            df.groupby(group_cols, observed=True)["sales_lag_16"]
-            .transform(lambda s, w=window: s.rolling(w, min_periods=1).mean())
-            .astype("float32")
-        )
-        df[f"sales_roll_std_{window}"] = (
-            df.groupby(group_cols, observed=True)["sales_lag_16"]
-            .transform(lambda s, w=window: s.rolling(w, min_periods=1).std())
-            .fillna(0)
-            .astype("float32")
-        )
-
+    sales = to_wide(df, "sales")
+    for lag in [16, 21, 28, 35, 364]:
+        df = attach(df, sales.shift(lag), f"sales_lag_{lag}")
+    safe = sales.shift(MIN_LAG)
+    for w in [7, 14, 28]:
+        roll = safe.rolling(w, min_periods=1)
+        df = attach(df, roll.mean(), f"sales_roll_mean_{w}")
+        df = attach(df, roll.std().fillna(0), f"sales_roll_std_{w}")
     return df
 
 
 def add_promotion_features(df):
-    """Add active promotion flag, 7-day rolling promo sum, and promo lags."""
-    logger.info("Adding promotion trend features...")
-    group_cols = ["store_nbr", "family"]
-
+    promo = to_wide(df, "onpromotion")
     df["has_promo"] = (df["onpromotion"] > 0).astype("int8")
-
-    # Future promotions are planned in advance, so same-day rolling sums are valid
-    df["promo_roll_sum_7"] = (
-        df.groupby(group_cols, observed=True)["onpromotion"]
-        .transform(lambda s: s.rolling(7, min_periods=1).sum())
-        .astype("float32")
-    )
-    df["promo_lag_7"] = (
-        df.groupby(group_cols, observed=True)["onpromotion"]
-        .shift(7)
-        .fillna(0)
-        .astype("int32")
-    )
-    df["promo_lag_14"] = (
-        df.groupby(group_cols, observed=True)["onpromotion"]
-        .shift(14)
-        .fillna(0)
-        .astype("int32")
-    )
+    df = attach(df, promo.rolling(7, min_periods=1).sum(), "promo_roll_sum_7")
+    for lag in [7, 14]:
+        df = attach(df, promo.shift(lag), f"promo_lag_{lag}")
+        df[f"promo_lag_{lag}"] = df[f"promo_lag_{lag}"].fillna(0).astype("int32")
     return df
-
 
 def build_features(input_path: Path, output_path: Path, start_date: str = "2015-01-01") -> None:
     """Run the full feature engineering pipeline and save to Parquet."""
-    logger.info(f"Loading cleaned data from {input_path}...")
     df = pd.read_parquet(input_path)
     df = df.sort_values(["store_nbr", "family", "date"]).reset_index(drop=True)
 
@@ -158,7 +109,6 @@ def build_features(input_path: Path, output_path: Path, start_date: str = "2015-
 
     # filter to clean recent window AFTER computing 364-day lags
     if start_date:
-        logger.info(f"Filtering dataset to date >= {start_date}...")
         df = df[df["date"] >= pd.Timestamp(start_date)].reset_index(drop=True)
 
     # Ensure categorical columns stay compact for LightGBM
@@ -167,8 +117,6 @@ def build_features(input_path: Path, output_path: Path, start_date: str = "2015-
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(output_path, index=False, engine="pyarrow")
-    logger.info(f"Saved feature dataset to {output_path} "
-                f"({df.shape[0]} rows, {df.shape[1]} columns).")
 
 
 if __name__ == "__main__":

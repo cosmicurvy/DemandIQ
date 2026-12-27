@@ -1,19 +1,10 @@
-import logging
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-# Configure clean logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-)
-logger = logging.getLogger(__name__)
-
 def clean_oil(oil_path: Path) -> pd.DataFrame:
     """Reindex oil prices to every calendar day and fill missing values."""
-    logger.info("Loading and cleaning oil.csv...")
     oil = pd.read_csv(oil_path, parse_dates=["date"])
 
     full_date_range = pd.date_range(oil["date"].min(), oil["date"].max(), freq="D")
@@ -26,7 +17,6 @@ def clean_oil(oil_path: Path) -> pd.DataFrame:
 
 def clean_holidays(holidays_path: Path) -> tuple:
     """Clean holidays and split by National, Regional, and Local levels."""
-    logger.info("Loading and cleaning holidays_events.csv...")
     hol = pd.read_csv(holidays_path, parse_dates=["date"])
 
     # Capture the 31-day April-May 2016 earthquake period
@@ -63,7 +53,6 @@ def clean_holidays(holidays_path: Path) -> tuple:
 
 def load_train(train_path: Path) -> pd.DataFrame:
     """Load train.csv with memory-efficient data types."""
-    logger.info("Loading train.csv...")
     dtypes = {
         "id": "int32",
         "store_nbr": "int16",
@@ -72,7 +61,6 @@ def load_train(train_path: Path) -> pd.DataFrame:
         "onpromotion": "int32",
     }
     train = pd.read_csv(train_path, dtype=dtypes, parse_dates=["date"])
-    logger.info(f"Loaded train.csv with {len(train):,} rows.")
     return train
 
 def build_dataset(raw_dir: Path, output_path: Path) -> None:
@@ -96,7 +84,6 @@ def build_dataset(raw_dir: Path, output_path: Path) -> None:
     oil = clean_oil(raw_dir / "oil.csv")
     (nat_hol_dates, nat_work_dates, nat_event_dates, earthquake_dates, reg_df, loc_df) = clean_holidays(raw_dir / "holidays_events.csv")
 
-    logger.info("Merging stores, oil, transactions, and holidays...")
     df = train.merge(stores, on="store_nbr", how="left")
     df = df.merge(oil, on="date", how="left")
     df = df.merge(transactions, on=["date", "store_nbr"], how="left")
@@ -130,15 +117,10 @@ def build_dataset(raw_dir: Path, output_path: Path) -> None:
     assert len(df) == initial_rows, (f"Row count mismatch! Expected {initial_rows:,}, got {len(df):,}")
 
     # Sort chronologically by store and product family (important for lag features later)
-    logger.info("Sorting data by store_nbr, family, and date...")
     df = df.sort_values(["store_nbr", "family", "date"]).reset_index(drop=True)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(output_path, index=False, engine="pyarrow")
-    logger.info(
-        f"Saved master dataset to {output_path} "
-        f"({df.shape[0]:,} rows, {df.shape[1]} columns)."
-    )
 
 
 if __name__ == "__main__":

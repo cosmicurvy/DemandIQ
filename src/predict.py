@@ -1,5 +1,4 @@
 import json
-import logging
 import sys
 from pathlib import Path
 
@@ -23,14 +22,11 @@ from src.features import (
 from src.ingestion import clean_holidays, clean_oil
 from src.inventory import build_inventory_plan
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
-logger = logging.getLogger(__name__)
 
 CAT_COLS = ["store_nbr", "cluster", "family", "city", "state", "type"]
 
 def prepare_test_base(raw_dir: Path) -> pd.DataFrame:
     """Load test.csv and merge stores, oil, and holiday flags."""
-    logger.info("Loading and enriching test.csv...")
     test = pd.read_csv(raw_dir / "test.csv",
                        dtype={"id": "int32", 
                               "store_nbr": "int16",
@@ -81,7 +77,6 @@ def run_future_inference(raw_dir: Path, sales_parquet_path: Path, models_dir: Pa
                         future_preds_path: Path, future_plan_path: Path) -> None:
     """Generate Point + P90 forecasts for test.csv and build the future inventory plan."""
     # load cleaned historical sales and keep recent ~400 days (enough for 364-day lags)
-    logger.info(f"Loading historical sales from {sales_parquet_path}...")
     hist_df = pd.read_parquet(sales_parquet_path)
     hist_df = filter_late_openings(hist_df)
 
@@ -94,7 +89,6 @@ def run_future_inference(raw_dir: Path, sales_parquet_path: Path, models_dir: Pa
     test_df = test_df[hist_recent.columns]
 
     # combine history + future dates and run the exact Phase 2 feature pipeline
-    logger.info("Building lag, rolling, calendar, oil, and promotion features...")
     combined = pd.concat([hist_recent, test_df], ignore_index=True)
     combined = combined.sort_values(["store_nbr", "family", "date"]).reset_index(drop=True)
 
@@ -106,9 +100,7 @@ def run_future_inference(raw_dir: Path, sales_parquet_path: Path, models_dir: Pa
 
     # Keep only future test rows
     future_df = combined[combined["date"] > last_hist_date].copy().reset_index(drop=True)
-    logger.info(f"Prepared {len(future_df):,} future rows "
-                f"({future_df['date'].min().date()} to {future_df['date'].max().date()}).")
-
+    
     # Load trained LightGBM models and feature list
     with open(models_dir / "feature_cols.json", "r", encoding="utf-8") as f:
         feature_cols = json.load(f)
@@ -122,7 +114,6 @@ def run_future_inference(raw_dir: Path, sales_parquet_path: Path, models_dir: Pa
             X_test[col] = X_test[col].astype("category")
 
     # Predict Point and P90 forecasts (invert log1p and clip negatives to 0)
-    logger.info("Running LightGBM Point & P90 inference...")
     pred_point = np.clip(np.expm1(point_model.predict(X_test)), 0.0, None)
     pred_p90 = np.clip(np.expm1(p90_model.predict(X_test)), 0.0, None)
     pred_p90 = np.maximum(pred_p90, pred_point)
@@ -135,10 +126,8 @@ def run_future_inference(raw_dir: Path, sales_parquet_path: Path, models_dir: Pa
 
     future_preds_path.parent.mkdir(parents=True, exist_ok=True)
     out_df.to_parquet(future_preds_path, index=False, engine="pyarrow")
-    logger.info(f"Saved future forecasts to {future_preds_path} ({len(out_df):,} rows).")
 
     # Automatically build the future inventory plan 
-    logger.info("Generating future inventory plan...")
     build_inventory_plan(predictions_path=future_preds_path, output_path=future_plan_path, 
                          lead_time_days=5, review_period_days=7)
 
