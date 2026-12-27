@@ -3,6 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+
 def clean_oil(oil_path: Path) -> pd.DataFrame:
     """Reindex oil prices to every calendar day and fill missing values."""
     oil = pd.read_csv(oil_path, parse_dates=["date"])

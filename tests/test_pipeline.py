@@ -181,7 +181,6 @@ def test_classify_abc_xyz_assigns_expected_classes():
             "total_forecast_15d": [8000.0, 1600.0, 400.0],
             "avg_daily_demand": [533.3, 106.7, 26.7],
             "std_daily_demand": [20.0, 40.0, 30.0], 
-            "std_daily_demand": [20.0, 40.0, 30.0],
             "hist_mean": [533.3, 106.7, 26.7],
             "hist_std": [20.0, 40.0, 30.0],  # CVs: 0.04 (X), 0.37 (Y), 1.12 (Z)
         }

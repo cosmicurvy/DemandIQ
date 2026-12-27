@@ -22,7 +22,6 @@ from src.features import (
 from src.ingestion import clean_holidays, clean_oil
 from src.inventory import build_inventory_plan
 
-
 CAT_COLS = ["store_nbr", "cluster", "family", "city", "state", "type"]
 
 def prepare_test_base(raw_dir: Path) -> pd.DataFrame:
